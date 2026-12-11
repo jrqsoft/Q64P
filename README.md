@@ -1,40 +1,34 @@
-# Caixa Preta dos Dados — JRQ Soft
+[Português](README.pt-BR.md)
 
-Simuladores públicos do protocolo do tiozão, Jornal da Área 51.
+# Black Box of Data — JRQ Soft
 
-Ohio proibiu e a Amazon desistiu de US$ 5 bilhões. Texas desqualificou
-18 projetos, 11.237 MW fora da fila da ERCOT, e a Rowan pausou a obra
-de US$ 4,2 bilhões em Temple. Não é falta de dinheiro. É falta de rede.
+Public simulators of the tiozão protocol, Area 51 News.
 
-A ideia: 10 bytes de controle, cada empresa com a sua própria
-criptografia, sem padrão único, tabela girando de 64 bits, rodando
-encapsulado no TCP/IP de hoje ou sozinho.
+Ohio banned it and Amazon walked away from US$ 5 billion. Texas disqualified 18 projects, 11,237 MW out of the ERCOT queue, and Rowan paused the US$ 4.2 billion build in Temple. It's not a lack of money. It's a lack of grid.
 
-## O que tem aqui
+The idea: 10 control bytes, each company with its own encryption, no single standard, a rotating 64-bit table, running encapsulated in today's TCP/IP or standalone.
 
-- `teste-protocolo-tiozao-difusao.py` — teste de avalanche e round-trip.
-  Sem difusão: 1,00/64 bits. Com difusão: 31,93/64 bits (49,9%).
-  Round-trip: 10.000 blocos, 100% OK.
-- `relatorio-teste-protocolo-tiozao-difusao.txt` — números medidos.
-- `protocolo-tiozao-demo-tcpip.py` — demo encapsulada em TCP localhost,
-  header de 10 bytes, descarte de frame corrompido e de origem banida.
-  11/11 testes PASS.
-- `protocolo-tiozao-demo-tcpip-readme-resultados.txt` — resultados da demo.
+## What's here
 
-## Como rodar
+- `teste-protocolo-tiozao-difusao.py` — avalanche and round-trip test. Without diffusion: 1.00/64 bits. With diffusion: 31.93/64 bits (49.9%). Round-trip: 10,000 blocks, 100% OK.
+- `relatorio-teste-protocolo-tiozao-difusao.txt` — measured numbers.
+- `protocolo-tiozao-demo-tcpip.py` — demo encapsulated in localhost TCP, 10-byte header, corrupted frame and banned origin discarded. 11/11 tests PASS.
+- `protocolo-tiozao-demo-tcpip-readme-resultados.txt` — demo results.
+- `q64p_header.h` — Q64P header, 10 words of 64 bits, exactly 80 bytes on the wire, MIT license on top.
 
-```sh
+## How to run
+
+```bash
 python3 teste-protocolo-tiozao-difusao.py
 python3 protocolo-tiozao-demo-tcpip.py
 ```
 
-## Aviso honesto
+## Honest warning
 
-Isto é simulação e demonstração de conceito pública, em Python.
-Cifra não auditada. Não use para proteger dados reais.
-Não representa o motor em silício, e o detalhe secreto do motor
-não está neste repositório.
+This is a public simulation and proof of concept, in Python. Unaudited cipher. Do not use it to protect real data. It does not represent the silicon engine, and the secret engine detail is not in this repository.
 
-Medir, não inventar. Tá tudo cravado no silício. Metal, raiz.
+Measure, don't invent. It's all nailed into silicon. Bare metal, roots.
 
-— Queiroz, tiozão do Jornal da Área 51 / DJ Juninho Q
+— Queiroz Junior, tiozão of Area 51 News / DJ Juninho Q
+
+https://github.com/jrqsoft
