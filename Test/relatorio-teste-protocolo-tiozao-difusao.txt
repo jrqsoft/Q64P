@@ -1,0 +1,49 @@
+RELATÓRIO DE TESTE — PROTOCOLO DO TIOZÃO (CAIXA PRETA DOS DADOS)
+Simulação no espírito do Muzi Code: medir, não inventar
+Data: 2026-12-11 — arquivo interno para o Queiroz
+
+O QUE FOI TESTADO
+- Tabela de 128 entradas x 64 bits = 1.024 bytes = 1 KiB, passo 3
+  (gcd(3,128)=1, visita as 128 entradas uma vez cada).
+- Antes: XOR com a tabela + rotação (modelo da simulação de 2026-12-06).
+- Depois: o mesmo + passo de difusão bijetivo (fmix64: xor-shift e
+  multiplicação por constantes ímpares, com inversa exata).
+- Script reproduzível, semente fixa 51:
+  teste-protocolo-tiozao-difusao.py (nesta mesma pasta)
+
+RESULTADOS MEDIDOS (rodado e conferido)
+- Round-trip antes (sem difusão): 10.000 blocos, volta 100% ao original.
+- Round-trip depois (com difusão): 10.000 blocos, volta 100% ao original.
+  A difusão não quebra a volta, porque ela é invertível.
+
+AVALANCHE — 1 bit mudado no plaintext, bits mudados no cipher (n=4.000)
+- Antes (sem difusão): média 1,00/64 bits (1,6%), mín 1, máx 1.
+  Era o furo achado em 2026-12-06: 1 bit entra, 1 bit sai, só muda
+  de lugar. Padrão visível para quem olha o cipher.
+- Depois (com difusão): média 31,93/64 bits (49,9%), mín 18, máx 46,
+  desvio 3,97. É o comportamento esperado de avalanche: metade dos
+  bits muda, em média, com uma mudança mínima na entrada.
+- Leitura honesta: a difusão fecha o furo de avalanche NESTA simulação.
+  Isso não prova sozinho segurança completa do protocolo; prova que
+  este passo corrige este defeito específico, sem quebrar o round-trip.
+
+THROUGHPUT MEDIDO EM PYTHON (nesta máquina, só ordem de grandeza)
+- Sem difusão: 1 MiB em 0,089 s = 11,27 MiB/s, 677 ns/bloco.
+- Com difusão: 1 MiB em 0,168 s = 5,95 MiB/s, 1.283 ns/bloco.
+- Python é lento por natureza; o custo extra da difusão aqui foi
+  cerca de 1,9x o tempo. Em metal esse custo é de poucos ciclos,
+  mas isso é estimativa, não medição.
+
+ESTIMATIVA DE CICLOS (ESTIMATIVA, NÃO É PROVA DE HARDWARE)
+A 3 GHz, por núcleo, bloco de 8 bytes:
+- Se 5 ciclos/bloco: ~4,8 GB/s teóricos.
+- Se 10 ciclos/bloco: ~2,4 GB/s teóricos.
+- Se 20 ciclos/bloco: ~1,2 GB/s teóricos.
+Prova de verdade só medindo em máquina de teste, antes/depois,
+como no Muzi Code: mudou, testou, mediu, promoveu.
+
+CONCLUSÃO CURTA
+Antes: avalanche 1,6%. Depois: avalanche 49,9%, round-trip 100%.
+O conserto proposto em 2026-12-06 funciona na simulação.
+
+— Muzi, com o tiozão
