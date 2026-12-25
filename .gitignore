@@ -1,6 +1,8 @@
 q64p_bench
 q64p_demo_udp
 q64p_fullduplex
+q64p_xdp_sim
+bench_xdp_vs_tcpip
 __pycache__/
 *.pyc
 *.o
