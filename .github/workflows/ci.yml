@@ -1,0 +1,37 @@
+name: Q64P C11 & Python Validation CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Compile C11 strictly (-Wall -Wextra -Werror -pedantic)
+        run: make all
+
+      - name: Run C11 hardware benchmark (quick)
+        run: make bench-quick
+
+      - name: Run C11 live UDP encapsulation demo (80B header)
+        run: make udp
+
+      - name: Run C11 full-duplex pinned-core L2 benchmark
+        run: make duplex
+
+      - name: Run Python simulators & TCP/IP demo
+        run: make python
+
+      - name: Run SAC 64x64, Entropy & C11-parity suite
+        run: make stats
