@@ -1,34 +1,109 @@
-[English](README.md)
+# Q64P — Queiroz 64-bit Protocol (Caixa Preta dos Dados)
 
-# Caixa Preta dos Dados — JRQ Soft
+**JRQ Soft — Protocolo de Rede Bare-Metal Alinhado em 64 Bits & Simuladores Públicos**
 
-Simuladores públicos do protocolo do tiozão, Jornal da Área 51.
+[![C11 & Python Validation CI](https://github.com/jrqsoft/Q64P/actions/workflows/ci.yml/badge.svg)](https://github.com/jrqsoft/Q64P/actions/workflows/ci.yml)
+![Licença: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
+![Padrão: C11](https://img.shields.io/badge/Standard-C11-brightgreen.svg)
 
-Ohio proibiu e a Amazon desistiu de US$ 5 bilhões. Texas desqualificou 18 projetos, 11.237 MW fora da fila da ERCOT, e a Rowan pausou a obra de US$ 4,2 bilhões em Temple. Não é falta de dinheiro. É falta de rede.
+> **[Read in English (`README.md`)](./README.md)**
 
-A ideia: 10 bytes de controle, cada empresa com a sua própria criptografia, sem padrão único, tabela girando de 64 bits, rodando encapsulado no TCP/IP de hoje ou sozinho.
+---
 
-## O que tem aqui
+## Por que o Q64P Existe: O Problema da Energia Elétrica
 
-- `teste-protocolo-tiozao-difusao.py` — teste de avalanche e round-trip. Sem difusão: 1,00/64 bits. Com difusão: 31,93/64 bits (49,9%). Round-trip: 10.000 blocos, 100% OK.
-- `relatorio-teste-protocolo-tiozao-difusao.txt` — números medidos.
-- `protocolo-tiozao-demo-tcpip.py` — demo encapsulada em TCP localhost, header de 10 bytes, descarte de frame corrompido e de origem banida. 11/11 testes PASS.
-- `protocolo-tiozao-demo-tcpip-readme-resultados.txt` — resultados da demo.
-- `q64p_header.h` — header Q64P, 10 palavras de 64 bits, 80 bytes exatos no fio, licença MIT em cima.
+Ohio proibiu e a Amazon desistiu de US$ 5 bilhões. Texas desqualificou 18 projetos, 11.237 MW fora da fila da ERCOT, e a Rowan pausou a obra de US$ 4,2 bilhões em Temple. Não é falta de dinheiro. É falta de rede e de eficiência energética.
 
-## Como rodar
+Uma parcela enorme dos ciclos de CPU e dos watts gastos hoje vai embora só fazendo *parsing* de cabeçalhos legados de tamanho variável (TCP/IP), *syscalls*, cópias de memória e pilhas pesadas de serialização.
 
-```bash
-python3 teste-protocolo-tiozao-difusao.py
-python3 protocolo-tiozao-demo-tcpip.py
+O **Q64P** propõe um redesenho direto para o silício:
+- **Cabeçalho fixo de 80 bytes no fio:** 10 palavras de 64 bits (`uint64_t`) — zero campos de tamanho variável, zero árvores de desvio (*branching*) para ler o cabeçalho.
+- **Estrutura em RAM alinhada em 64 bytes (`q64p_header_t`):** pensada para rodar cravada no **cache L1/L2** e nos anéis de placa de rede (NIC).
+- **Descarte precoce por XOR na borda (`guardian_ctrl_0` / `guardian_ctrl_1`):** origens banidas e pacotes adulterados morrem antes mesmo de acordar a decifragem ou subir para a pilha do sistema operacional.
+- **Privacidade do usuário + rastreabilidade do primeiro salto:** `src_geo` pode ir zerado (`0`) pelo usuário, enquanto `first_hop_geo` fica em posição fixa para o roteador de entrada da operadora sem mover o payload.
+- **Roda encapsulado hoje (UDP/TCP) ou bare-metal amanhã.**
+
+---
+
+## Estrutura do Cabeçalho no Fio (`q64p_header.h`)
+
+```text
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1  (palavras de 64 bits)
++---------------------------------------------------------------+
+| Palavra 0: src_ip           (IP de 64 bits da origem)         |
+| Palavra 1: src_geo          (geo origem; 0 = privacidade)     |
+| Palavra 2: dst_geo          (geo destino)                     |
+| Palavra 3: dst_ip           (IP de 64 bits do destino)        |
+| Palavra 4: first_hop_geo    (cravado pelo primeiro roteador)  |
+| Palavra 5: port             (canal lógico de 64 bits)         |
+| Palavra 6: payload_len      (tamanho dos dados em bytes)      |
+| Palavra 7: framer           (sincronismo / IV / nonce)        |
+| Palavra 8: guardian_ctrl_0  (roteamento / filtro XOR origem)  |
+| Palavra 9: guardian_ctrl_1  (tag de integridade / estado)     |
++---------------------------------------------------------------+
+  No fio: 80 bytes exatos (align 8) | Em RAM/NIC: 128 bytes (align 64)
 ```
 
-## Aviso honesto
+---
 
-Isto é simulação e demonstração de conceito pública, em Python. Cifra não auditada. Não use para proteger dados reais. Não representa o motor em silício, e o detalhe secreto do motor não está neste repositório.
+## Validação Real em Hardware (C11 `-O3`, 1 Núcleo)
+
+Medições reais executadas em **Intel Xeon Platinum 8581C** (`x86_64`, `RDTSCP` com TSC de referência calibrado em `2,100 GHz`, L1d `48 KiB`, L2 `2 MiB`, `gcc 13.3.0 -O3 -std=c11 -Wall -Wextra -Werror -pedantic -march=native`).
+
+### Throughput por Nível de Cache (Comprovação do Ganho em L1/L2)
+
+| Motor Público (1 Núcleo, C11) | L1d (`16 KiB`) | **L2 (`256 KiB`)** | L3 (`8 MiB`) | L3/DRAM (`64 MiB`) |
+| :--- | :---: | :---: | :---: | :---: |
+| **Engine A** (`+fmix64` ENC) | 7,10–8,56 GB/s | **7,41–8,27 GB/s** (`0,25–0,28 cpB`) | 6,15–6,38 GB/s | 3,73–4,74 GB/s |
+| **Engine A** (`+fmix64`, inv. 1-op DEC) | 7,26–9,12 GB/s | **8,13–8,71 GB/s** (`0,24–0,26 cpB`) | 5,72–6,63 GB/s | 3,73–3,79 GB/s |
+| **Engine B** (CBC-ARX ENC) | 5,24–6,20 GB/s | **5,31–6,22 GB/s** (`0,34–0,40 cpB`) | 4,73–5,59 GB/s | 3,36–3,47 GB/s |
+| **Engine B** (CBC-ARX, inv. 2-op DEC) | 10,02–12,72 GB/s | **10,65–12,42 GB/s** (`0,17–0,20 cpB`) | 8,73–8,89 GB/s | 4,34–4,36 GB/s |
+| **Híbrido** (CBC + Tabela + `fmix64` ENC) | 2,13–2,25 GB/s | **1,87–2,15 GB/s** (`0,98–1,12 cpB`) | 1,84–1,91 GB/s | 1,69–1,75 GB/s |
+| **Híbrido** (CBC + Tabela + `fmix64` DEC) | 7,82–8,31 GB/s | **6,56–7,93 GB/s** (`0,26–0,32 cpB`) | 5,72–5,98 GB/s | 3,67–3,76 GB/s |
+
+### Resultados Full-Duplex (Cores Pinados no L2), Pacotes e Socket Real
+
+- **2 Cores Pinados Full-Duplex (`q64p_fullduplex.c`, Core 0 TX no L2 #0 + Core 2 RX no L2 #1, `256 KiB/core`):** **`16,32 GB/s` (`130,6 Gbps` agregados!)** — **`2,03×` de ganho superlinear** sobre 1 núcleo (`8,03 GB/s` / `64,2 Gbps`), sobrando banda para saturar uma placa **100 GbE** com apenas 2 núcleos (`TX 65,3 Gbps + RX 67,1 Gbps`).
+- **2 Cores Full-Duplex em Pacotes MTU 1400B (Header 80B + Tag Guardian 64-bit + Híbrido CBC+`fmix64`):** **`3,16 GB/s` (`25,3 Gbps` agregados)** (`RX 23,6 Gbps / 2,11 Mpps`, `TX 12,7 Gbps / 1,13 Mpps`, com descarte de IPs banidos na NIC).
+- **Filtro XOR no anel L2 (`2.048` headers alinhados em 64B = `256 KiB` no L2):** `~1.570–1.660 Mpps` (`1,26–1,34 ciclos/pacote`, `~0,60 ns/pacote`).
+- **Demo ao vivo em C11 sobre UDP (`q64p_demo_udp.c`, header de 80B + Encrypt-then-MAC + ACK):** **8/8 PASS**, `39,94 MiB/s` (`29.915 pacotes/s` síncronos com ACK em localhost).
+- **Paridade bit a bit C11 ↔ Python (Engine B):** **100% EXATA** (`0x96f7d60d58e041b2` / `0xc046eb78455993b6`).
+
+### Validação Estatística (`tests/q64p_stats.py`)
+
+- **Matriz SAC 64×64 completa (`fmix64`):** `31,98 / 64 bits` (**`49,97%`**), `3.999 / 4.096` pares dentro de `[0,45 ; 0,55]`.
+- **Propagação multibloco (Híbrido CBC + `fmix64`, 1 bit no bloco 0 → blocos 0..7):** `[35, 31, 29, 35, 33, 29, 26, 27]` (~50% em todos os blocos seguintes).
+- **Pior caso — `128 KiB` só de zeros (Híbrido):** Entropia de Shannon `H = 7,99865`, $\chi^2 = 244{,}7$, correlação `+0,0036`, **`16.384 / 16.384` blocos únicos (100%)**.
+
+Confira o relatório completo em [VALIDATION_REPORT.md](./VALIDATION_REPORT.md).
+
+---
+
+## Como Rodar em 1 Comando
+
+```bash
+# Compila em C11 estrito e roda toda a suíte (benchmark rápido, UDP real, Python e SAC/entropia)
+make test
+
+# Roda o benchmark completo de hardware (512 MB por nível L1/L2/L3/DRAM)
+make bench
+
+# Roda a demo ao vivo em C11 sobre socket UDP (header de 80 bytes)
+make udp
+
+# Testa entropia e Chi-quadrado em qualquer arquivo local (ex.: uma foto)
+python3 tests/q64p_stats.py caminho/para/foto.jpg
+```
+
+---
+
+## Aviso Honesto de Escopo
+
+Este repositório reúne **simuladores públicos e benchmarks em C11 e Python** usando uma **cifra pública não auditada** para validação arquitetural e medição de desempenho. **Não utilize estas cifras de demonstração para proteger dados reais em produção.** Os detalhes da engine privada/silício permanecem intencionalmente fora deste repositório público.
+
+---
 
 Medir, não inventar. Tá tudo cravado no silício. Metal, raiz.
 
-— Queiroz Junior, tiozão do Jornal da Área 51 / DJ Juninho Q
-
-https://github.com/jrqsoft
+— **Queiroz Júnior**, tiozão do Jornal da Área 51 / JRQ Soft / DJ Juninho Q — Licença MIT (`https://github.com/jrqsoft`)
