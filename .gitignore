@@ -3,6 +3,8 @@ q64p_demo_udp
 q64p_fullduplex
 q64p_xdp_sim
 bench_xdp_vs_tcpip
+bench_large_payload
+bench_40gbe_saturation
 __pycache__/
 *.pyc
 *.o

@@ -39,6 +39,12 @@ jobs:
       - name: Run Q64P XDP vs IPv4/IPv6-TCP & Linux Kernel TCP/IP benchmark
         run: make xdp-vs-tcpip
 
+      - name: Run small-to-large payload benchmark (TCP/IP vs TCP+TLS 1.3 vs Q64P + 4K projection)
+        run: make large-payload
+
+      - name: Run 40GbE / 100GbE / 600Gbps full-duplex NIC saturation benchmark
+        run: make saturation
+
       - name: Run Python simulators & TCP/IP demo
         run: make python
 
