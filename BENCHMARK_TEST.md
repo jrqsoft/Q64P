@@ -7,10 +7,12 @@ kernel socket test, and a NIC-backed network test measure different paths.
 ## Full-duplex throughput shown in the supplied screenshots
 
 The following values are transcribed from two screenshots supplied in the
-conversation. The screenshots describe a **Q64P L2 full-duplex simulation using
-two cores**, with an 80-byte header and encryption, compared with packet-at-a-
-time Linux TCP/IP. The original image files are not currently present in this
-repository, so the screenshots are not embedded here.
+conversation. Per the author's clarification, the benchmark ran on a physical
+board, while the Q64P/IPv7 packet-edge path was simulated in an L2 full-duplex
+model using two cores. The screenshots describe an 80-byte header and
+encryption, compared with packet-at-a-time Linux TCP/IP. The original image
+files are not currently present in this repository, so the screenshots are
+not embedded here.
 
 ### 1,400-byte packets (Ethernet MTU workload)
 
@@ -35,10 +37,13 @@ the displayed rounded throughput values do not reproduce them exactly.
 
 ### Provenance and limits
 
-- Source: user-supplied screenshots; values transcribed, not independently
-  rerun or verified from raw output in this repository.
-- The screenshots describe a simulation / L2 benchmark. They do not establish
-  throughput on a physical 40 or 100 GbE NIC.
+- Source: user-supplied screenshots and the author's clarification that the
+  host was a physical board; values transcribed, not independently rerun or
+  verified from raw output in this repository.
+- The Q64P/IPv7 packet-edge processing is simulated in an L2 model, not
+  performed by a physical NIC running Q64P hardware offload. The stated
+  percentages of 40/100 GbE capacity are capacity comparisons, not proof that
+  a physical NIC sustained those line rates.
 - The comparison uses different processing paths (Q64P L2 full-duplex versus
   Linux kernel TCP/IP packet-at-a-time); interpret it as a comparison of those
   stated setups, not an isolated protocol-header cost.
