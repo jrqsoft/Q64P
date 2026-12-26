@@ -3,7 +3,7 @@ CLANG ?= clang
 CFLAGS ?= -O3 -std=c11 -Wall -Wextra -Werror -pedantic
 CFLAGS_NATIVE ?= $(CFLAGS) -march=native
 
-.PHONY: all bench bench-quick bench-filter udp duplex xdp xdp-sim xdp-vs-tcpip python stats test clean
+.PHONY: all bench bench-quick bench-filter udp realtime duplex xdp xdp-sim xdp-vs-tcpip python stats test clean
 
 all: q64p_bench q64p_demo_udp q64p_fullduplex q64p_xdp_sim bench_xdp_vs_tcpip
 
@@ -39,6 +39,10 @@ bench-filter: q64p_filter_compare
 
 udp: q64p_demo_udp
 	./q64p_demo_udp
+
+realtime: q64p_demo_udp
+	@test -n "$(MESSAGE)" || { echo 'Usage: make realtime MESSAGE="text"'; exit 2; }
+	./q64p_demo_udp --message "$(MESSAGE)"
 
 duplex: q64p_fullduplex
 	./q64p_fullduplex

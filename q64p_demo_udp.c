@@ -27,11 +27,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
 
 #define Q64P_MAX_PAYLOAD 1400U
 #define Q64P_MAX_WIRE    (sizeof(q64p_wire_header_t) + Q64P_MAX_PAYLOAD)
+#define Q64P_SOCKET_TIMEOUT_SEC 5
 
 static const uint64_t FMIX_C1      = 0xff51afd7ed558ccdULL;
 static const uint64_t FMIX_C2      = 0xc4ceb9fe1a85ec53ULL;
@@ -218,7 +220,7 @@ typedef struct {
     size_t drop_banned;
     size_t drop_corrupt;
     size_t drop_size;
-    uint8_t last_text[256];
+    uint8_t last_text[Q64P_MAX_PAYLOAD];
     size_t last_text_len;
 } server_state_t;
 
@@ -232,7 +234,12 @@ static void *udp_server_thread(void *arg) {
         socklen_t peer_len = sizeof(peer);
         ssize_t n = recvfrom(st->sock_fd, rx_buf, sizeof(rx_buf), 0,
                              (struct sockaddr *)&peer, &peer_len);
-        if (n < 0) break;
+        if (n < 0) {
+            if (errno != EAGAIN && errno != EWOULDBLOCK) {
+                perror("recvfrom(Q64P server)");
+            }
+            break;
+        }
 
         size_t plen = 0;
         q64p_status_t status = q64p_receive_packet(&st->ctx, rx_buf, (size_t)n, plain_buf, &plen);
@@ -240,7 +247,7 @@ static void *udp_server_thread(void *arg) {
         if (status == Q64P_OK) {
             st->ok_count++;
             ack = 'K';
-            if (i == 0 && plen < sizeof(st->last_text)) {
+            if (i == 0 && plen <= sizeof(st->last_text)) {
                 memcpy(st->last_text, plain_buf, plen);
                 st->last_text_len = plen;
             }
@@ -271,14 +278,42 @@ static uint8_t send_and_wait_ack(int client_fd, const struct sockaddr_in *dst,
     return ack;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
     enum { BURST_FRAMES = 5000 };
     const size_t TEST_FRAMES = 5;
+    const char *message = "Q64P C11 over UDP — 80-byte wire header + Encrypt-then-MAC";
+    bool message_mode = false;
+    if (argc == 3 && strcmp(argv[1], "--message") == 0) {
+        message = argv[2];
+        message_mode = true;
+        if (strlen(message) > Q64P_MAX_PAYLOAD) {
+            fprintf(stderr, "Message exceeds the %u-byte payload limit\n",
+                    Q64P_MAX_PAYLOAD);
+            return 2;
+        }
+    } else if (argc != 1) {
+        fprintf(stderr, "Usage: %s [--message TEXT]\n", argv[0]);
+        return 2;
+    }
 
     int srv_fd = socket(AF_INET, SOCK_DGRAM, 0);
     int cli_fd = socket(AF_INET, SOCK_DGRAM, 0);
     if (srv_fd < 0 || cli_fd < 0) {
         perror("socket");
+        return 1;
+    }
+
+    struct timeval socket_timeout = {
+        .tv_sec = Q64P_SOCKET_TIMEOUT_SEC,
+        .tv_usec = 0
+    };
+    if (setsockopt(srv_fd, SOL_SOCKET, SO_RCVTIMEO, &socket_timeout,
+                   sizeof(socket_timeout)) < 0 ||
+        setsockopt(cli_fd, SOL_SOCKET, SO_RCVTIMEO, &socket_timeout,
+                   sizeof(socket_timeout)) < 0) {
+        perror("setsockopt(SO_RCVTIMEO)");
+        close(cli_fd);
+        close(srv_fd);
         return 1;
     }
 
@@ -298,7 +333,7 @@ int main(void) {
 
     server_state_t st = {0};
     st.sock_fd = srv_fd;
-    st.total_expected = TEST_FRAMES + BURST_FRAMES;
+    st.total_expected = message_mode ? 1U : TEST_FRAMES + BURST_FRAMES;
     q64p_init_demo_ctx(&st.ctx);
 
     pthread_t th;
@@ -314,15 +349,30 @@ int main(void) {
     bool all_ok = true;
     const uint64_t valid_ip = 0x0A00000100000001ULL;
 
+    if (message_mode) {
+        size_t wire_len = q64p_build_packet(&cli_ctx, valid_ip, 1001ULL,
+                                            (const uint8_t *)message,
+                                            strlen(message), wire_a);
+        uint8_t ack = send_and_wait_ack(cli_fd, &addr, wire_a, wire_len);
+        pthread_join(th, NULL);
+        bool delivered = ack == 'K' && st.ok_count == 1 &&
+                         st.last_text_len == strlen(message) &&
+                         memcmp(st.last_text, message, st.last_text_len) == 0;
+        close(cli_fd);
+        close(srv_fd);
+        printf("Q64P localhost UDP trigger: %s; %zu-byte payload delivered and verified\n",
+               delivered ? "PASS" : "FAIL", st.last_text_len);
+        return delivered ? 0 : 1;
+    }
+
     /* Test 1: Text round-trip */
-    const char *msg = "Q64P C11 over UDP — 80-byte wire header + Encrypt-then-MAC";
     size_t len1 = q64p_build_packet(&cli_ctx, valid_ip, 1001ULL,
-                                    (const uint8_t *)msg, strlen(msg), wire_a);
+                                    (const uint8_t *)message, strlen(message), wire_a);
     bool t1 = (send_and_wait_ack(cli_fd, &addr, wire_a, len1) == 'K');
 
     /* Test 2: Identical plaintext with different framer nonce -> distinct wire ciphertext */
     size_t len2 = q64p_build_packet(&cli_ctx, valid_ip, 1002ULL,
-                                    (const uint8_t *)msg, strlen(msg), wire_b);
+                                    (const uint8_t *)message, strlen(message), wire_b);
     bool t2_distinct = (len1 == len2) &&
                        (memcmp(wire_a + sizeof(q64p_wire_header_t),
                                wire_b + sizeof(q64p_wire_header_t),
@@ -362,8 +412,8 @@ int main(void) {
     close(cli_fd);
     close(srv_fd);
 
-    bool t7 = (st.last_text_len == strlen(msg)) &&
-              (memcmp(st.last_text, msg, strlen(msg)) == 0);
+    bool t7 = (st.last_text_len == strlen(message)) &&
+              (memcmp(st.last_text, message, strlen(message)) == 0);
     bool t8 = (st.drop_corrupt == 1 && st.drop_banned == 1 && st.ok_count == 3 + BURST_FRAMES);
 
     printf("=========================================================================\n");
