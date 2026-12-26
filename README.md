@@ -23,6 +23,15 @@ A significant share of server CPU cycles and watts today is spent not on useful 
 - **Carrier first-hop accountability with user privacy:** `src_geo` can be set to `0` by the user, while `first_hop_geo` sits at a fixed offset for the ingress router without moving the payload.
 - **Runs encapsulated today (UDP/TCP) or bare-metal tomorrow.**
 
+## Projection Note — Energy Efficiency at Scale
+
+> **Projection not yet measured in production.** This estimate illustrates how small gains at the base of the technology stack could provide meaningful headroom when aggregated globally.
+
+Taking **2030** as a baseline scenario (if current consumption and architecture continue without structural changes), broad adoption of **Q64P** — including at the network edge (“tower edge”) — with a modest efficiency gain of around **~2%**, aggregated across the installed base of computers worldwide, could **shift this projected electricity-grid pressure point to around 2033**.
+
+* **Assumption:** the `2030 → 2033` result is a sensitivity analysis based on adding small optimizations (less protocol and edge overhead) and scaling them globally.
+* **Caveat:** this is a hypothetical estimate that requires empirical validation under real workloads and depends on adoption rate, traffic profile, and the energy mix considered.
+
 ---
 
 ## Wire Header Layout (`q64p_header.h`)

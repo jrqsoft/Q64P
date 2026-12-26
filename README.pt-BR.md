@@ -23,6 +23,15 @@ O **Q64P** propõe um redesenho direto para o silício:
 - **Privacidade do usuário + rastreabilidade do primeiro salto:** `src_geo` pode ir zerado (`0`) pelo usuário, enquanto `first_hop_geo` fica em posição fixa para o roteador de entrada da operadora sem mover o payload.
 - **Roda encapsulado hoje (UDP/TCP) ou bare-metal amanhã.**
 
+## Nota de Projeção — Eficiência Energética em Escala
+
+> **Projeção ainda não medida em produção.** O objetivo desta estimativa é ilustrar como pequenos ganhos na base da pilha tecnológica podem gerar um fôlego relevante quando somados em escala global.
+
+Tomando **2030** como referência de cenário-base (caso o consumo e a arquitetura atuais sigam sem mudanças estruturais), uma adoção ampla do **Q64P** — incluindo a borda da rede ("ponta da torre") — com um ganho modesto de eficiência na faixa de **~2%**, somado ao parque instalado de computadores ao redor do planeta, poderia **deslocar essa projeção de pressão na rede elétrica para ~2033**.
+
+* **Premissa:** o resultado `2030 → 2033` é uma análise de sensibilidade baseada na soma de pequenas otimizações (menos overhead de protocolo e borda) multiplicadas pela escala global.
+* **Ressalva:** trata-se de uma estimativa hipotética sujeita a validação empírica em cargas reais, dependendo de taxa de adoção, perfil de tráfego e matriz energética considerada.
+
 ---
 
 ## Estrutura do Cabeçalho no Fio (`q64p_header.h`)

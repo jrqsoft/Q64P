@@ -24,6 +24,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
 #include <x86intrin.h>
@@ -252,11 +253,21 @@ static void *udp_kernel_server(void *arg) {
     uint8_t buf[128];
     uint64_t want = be64(GUARDIAN_EXPECTED);
     for (size_t i = 0; i < a->n_pkts; ++i) {
-        ssize_t n = recvfrom(a->fd, buf, sizeof(buf), 0, NULL, NULL);
+        struct sockaddr_in peer;
+        socklen_t peer_len = sizeof(peer);
+        ssize_t n = recvfrom(a->fd, buf, sizeof(buf), 0,
+                             (struct sockaddr *)&peer, &peer_len);
         if (n < 95) break;
         uint64_t g;
         memcpy(&g, buf + 79, 8);
         if (g == want) a->passes++; else a->drops++;
+        if (((i + 1U) % 64U) == 0U || i + 1U == a->n_pkts) {
+            const uint8_t ack = 'A';
+            if (sendto(a->fd, &ack, sizeof(ack), 0,
+                       (struct sockaddr *)&peer, peer_len) != (ssize_t)sizeof(ack)) {
+                break;
+            }
+        }
     }
     return NULL;
 }
@@ -266,6 +277,14 @@ static metric_t bench_kernel_udp(size_t n_pkts) {
     int cli = socket(AF_INET, SOCK_DGRAM, 0);
     int rcvbuf = 4 * 1024 * 1024;
     setsockopt(srv, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf));
+    struct timeval timeout = { .tv_sec = 5, .tv_usec = 0 };
+    if (setsockopt(srv, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) != 0 ||
+        setsockopt(cli, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) != 0) {
+        perror("setsockopt(SO_RCVTIMEO)");
+        close(cli);
+        close(srv);
+        exit(EXIT_FAILURE);
+    }
 
     struct sockaddr_in addr = {0};
     addr.sin_family = AF_INET;
@@ -275,7 +294,7 @@ static metric_t bench_kernel_udp(size_t n_pkts) {
     socklen_t alen = sizeof(addr);
     getsockname(srv, (struct sockaddr *)&addr, &alen);
 
-    /* Use synchronous 1-byte ACK every 64 packets (pipelined batching) so UDP never drops on loopback */
+    /* Acknowledge each batch so the loopback receive queue cannot overflow. */
     srv_arg_t sa = { srv, n_pkts, 95, 0, 0 };
     pthread_t th;
     pthread_create(&th, NULL, udp_kernel_server, &sa);
@@ -289,12 +308,28 @@ static metric_t bench_kernel_udp(size_t n_pkts) {
     uint64_t c0 = rdtsc_begin();
     for (size_t i = 0; i < n_pkts; ++i) {
         const uint8_t *p = ((i & 3U) == 0U) ? pkt_bad : pkt_ok;
-        (void)sendto(cli, p, 95, 0, (struct sockaddr *)&addr, sizeof(addr));
+        if (sendto(cli, p, 95, 0, (struct sockaddr *)&addr, sizeof(addr)) != 95) {
+            perror("sendto(UDP benchmark)");
+            break;
+        }
+        if (((i + 1U) % 64U) == 0U || i + 1U == n_pkts) {
+            uint8_t ack;
+            if (recvfrom(cli, &ack, sizeof(ack), 0, NULL, NULL) != (ssize_t)sizeof(ack)) {
+                perror("recvfrom(UDP benchmark ACK)");
+                break;
+            }
+        }
     }
     pthread_join(th, NULL);
     uint64_t c1 = rdtsc_end();
     double t1 = now_sec();
     close(cli); close(srv);
+
+    if (sa.passes + sa.drops != n_pkts) {
+        fprintf(stderr, "UDP benchmark incomplete: received %zu of %zu packets\n",
+                sa.passes + sa.drops, n_pkts);
+        exit(EXIT_FAILURE);
+    }
 
     double dt = t1 - t0;
     metric_t m = { (double)n_pkts / (dt * 1e6), (dt * 1e9) / (double)n_pkts,

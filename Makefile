@@ -3,7 +3,7 @@ CLANG ?= clang
 CFLAGS ?= -O3 -std=c11 -Wall -Wextra -Werror -pedantic
 CFLAGS_NATIVE ?= $(CFLAGS) -march=native
 
-.PHONY: all bench bench-quick udp duplex xdp xdp-sim xdp-vs-tcpip python stats test clean
+.PHONY: all bench bench-quick bench-filter udp duplex xdp xdp-sim xdp-vs-tcpip python stats test clean
 
 all: q64p_bench q64p_demo_udp q64p_fullduplex q64p_xdp_sim bench_xdp_vs_tcpip
 
@@ -15,6 +15,9 @@ q64p_demo_udp: q64p_demo_udp.c q64p_header.h
 
 q64p_fullduplex: q64p_fullduplex.c q64p_header.h
 	$(CC) $(CFLAGS_NATIVE) -pthread -o $@ q64p_fullduplex.c
+
+q64p_filter_compare: q64p_filter_compare.c q64p_filter_kernels.c q64p_filter_compare.h q64p_header.h
+	$(CC) $(CFLAGS_NATIVE) -o $@ q64p_filter_compare.c q64p_filter_kernels.c
 
 q64p_xdp.o: q64p_xdp.c
 	$(CLANG) -O2 -g -Wall -Wextra -target bpf -c q64p_xdp.c -o $@
@@ -30,6 +33,9 @@ bench: q64p_bench
 
 bench-quick: q64p_bench
 	./q64p_bench --quick
+
+bench-filter: q64p_filter_compare
+	./q64p_filter_compare
 
 udp: q64p_demo_udp
 	./q64p_demo_udp
@@ -55,4 +61,4 @@ stats:
 test: bench-quick udp duplex xdp-sim xdp-vs-tcpip python stats
 
 clean:
-	rm -f q64p_bench q64p_demo_udp q64p_fullduplex q64p_xdp_sim bench_xdp_vs_tcpip q64p_xdp.o
+	rm -f q64p_bench q64p_demo_udp q64p_fullduplex q64p_filter_compare q64p_xdp_sim bench_xdp_vs_tcpip q64p_xdp.o
