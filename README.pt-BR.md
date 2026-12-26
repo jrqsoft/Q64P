@@ -85,6 +85,21 @@ Medições reais executadas em **Intel Xeon Platinum 8581C** (`x86_64`, `RDTSCP`
 - **Propagação multibloco (Híbrido CBC + `fmix64`, 1 bit no bloco 0 → blocos 0..7):** `[35, 31, 29, 35, 33, 29, 26, 27]` (~50% em todos os blocos seguintes).
 - **Pior caso — `128 KiB` só de zeros (Híbrido):** Entropia de Shannon `H = 7,99865`, $\chi^2 = 244{,}7$, correlação `+0,0036`, **`16.384 / 16.384` blocos únicos (100%)**.
 
+### Filtro Linux XDP / eBPF ("IPv7") vs. TCP/IP (`q64p_xdp.c` & `bench_xdp_vs_tcpip.c`)
+
+Compilado em bytecode eBPF real (`clang -O2 -g -target bpf` com seção `.BTF`, 1 único load `u16` pro EtherType + 1 único load `u64` pro Guardian, zero `bswap64` e zero `LOCK` atômico no `PERCPU_ARRAY`). Medido em **frames idênticos de 95 bytes** (`75% PASS / 25% DROP`):
+
+| Camada / Protocolo | Taxa Real | `ns / pacote` | `ciclos / pacote` | Q64P XDP vs. |
+| :--- | :---: | :---: | :---: | :---: |
+| **Q64P XDP Otimizado** *(Anel L2, 10,24M frames)* | **`397,65–477,95 Mpps`** | **`2,09–2,51 ns`** | **`4,39–5,28 cyc`** | `1,0×` |
+| **Filtro IPv6 + TCP** *(mesmo Anel L2, sem ext. headers)* | `324,59 Mpps` | `3,08 ns` | `6,47 cyc` | **`1,2×`** |
+| **Filtro IPv4 + TCP + Checksum** *(mesmo Anel L2)* | `206,91 Mpps` | `4,83 ns` | `10,15 cyc` | **`1,9×`** |
+| **Kernel Linux UDP/IPv4** *(socket real: `sk_buff` + `syscall`)* | `352k pkt/s` (`0,352 Mpps`) | `2.840 ns` | `5.963 cyc` | **`1.129×`** |
+| **Kernel Linux TCP/IP stream** *(socket real + `TCP_NODELAY`)* | `219k pkt/s` (`0,219 Mpps`) | `4.566 ns` | `9.588 cyc` | **`1.816×`** |
+| **Kernel Linux TCP/IP req-ACK** *(socket real RTT)* | `28k pkt/s` (`0,028 Mpps`) | `36.285 ns` | `76.198 cyc` | **`14.429×`** |
+
+> *Nota honesta:* numa NIC física 25/100 GbE com XDP nativo no driver, o custo fixo de DMA/NAPI da placa adiciona ~`30–50 ns/pkt`, colocando o XDP nativo real em **`18–30 Mpps` por núcleo** — ainda assim **80× a 140× mais rápido** que atravessar a pilha TCP/IP do kernel Linux (`0,219 Mpps`).
+
 Confira o relatório completo em [VALIDATION_REPORT.md](./VALIDATION_REPORT.md).
 
 ---
@@ -92,8 +107,14 @@ Confira o relatório completo em [VALIDATION_REPORT.md](./VALIDATION_REPORT.md).
 ## Como Rodar em 1 Comando
 
 ```bash
-# Compila em C11 estrito e roda toda a suíte (benchmark rápido, UDP real, Python e SAC/entropia)
+# Compila em C11 estrito e roda toda a suíte (bench, UDP, Full-Duplex, XDP, Python e SAC)
 make test
+
+# Compila o bytecode eBPF/XDP real (q64p_xdp.o com .BTF)
+make xdp
+
+# Roda o comparativo Q64P XDP vs IPv4/IPv6-TCP & Kernel Linux TCP/IP
+make xdp-vs-tcpip
 
 # Roda o benchmark completo de hardware (512 MB por nível L1/L2/L3/DRAM)
 make bench

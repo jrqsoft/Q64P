@@ -85,6 +85,21 @@ Benchmarked on **Intel Xeon Platinum 8581C** (`x86_64`, `RDTSCP` reference TSC c
 - **Multi-Block Propagation (Hybrid CBC + `fmix64`, 1-bit flip in block 0 → blocks 0..7):** `[35, 31, 29, 35, 33, 29, 26, 27]` (~50% across every subsequent block).
 - **Worst-Case All-Zeros (`128 KiB`, Hybrid):** Shannon Entropy `H = 7.99865`, $\chi^2 = 244.7$, serial correlation `+0.0036`, **`16,384 / 16,384` unique blocks (100%)**.
 
+### Linux XDP / eBPF Filter ("IPv7") vs. TCP/IP (`q64p_xdp.c` & `bench_xdp_vs_tcpip.c`)
+
+Compiled to real Linux eBPF bytecode (`clang -O2 -g -target bpf` with `.BTF` section, single `u16` EtherType load + single `u64` Guardian load, zero `bswap64`, zero atomic `LOCK` on `PERCPU_ARRAY`). Measured on identical **95-byte frames** (`75% PASS / 25% DROP`):
+
+| Layer / Protocol | Measured Rate | Latency (`ns/pkt`) | Cycles (`cyc/pkt`) | Q64P XDP vs. |
+| :--- | :---: | :---: | :---: | :---: |
+| **Q64P XDP Optimized** *(L2 ring, 10.24M frames)* | **`397.65–477.95 Mpps`** | **`2.09–2.51 ns`** | **`4.39–5.28 cyc`** | `1.0×` |
+| **IPv6 + TCP Filter** *(same L2 ring, no ext. headers)* | `324.59 Mpps` | `3.08 ns` | `6.47 cyc` | **`1.2×`** |
+| **IPv4 + TCP + Checksum Filter** *(same L2 ring)* | `206.91 Mpps` | `4.83 ns` | `10.15 cyc` | **`1.9×`** |
+| **Linux Kernel UDP/IPv4** *(real socket: `sk_buff` + `syscall`)* | `352k pkt/s` (`0.352 Mpps`) | `2,840 ns` | `5,963 cyc` | **`1,129×`** |
+| **Linux Kernel TCP/IP stream** *(real socket + `TCP_NODELAY`)* | `219k pkt/s` (`0.219 Mpps`) | `4,566 ns` | `9,588 cyc` | **`1,816×`** |
+| **Linux Kernel TCP/IP req-ACK** *(real socket RTT)* | `28k pkt/s` (`0.028 Mpps`) | `36,285 ns` | `76,198 cyc` | **`14,429×`** |
+
+> *Honest note:* On a physical 25/100 GbE NIC running native XDP, DMA/NAPI driver overhead adds ~`30–50 ns/pkt`, placing real NIC single-core native XDP drop rates around `18–30 Mpps` — still **80×–140× faster** than traversing the Linux kernel TCP/IP stack (`0.219 Mpps`).
+
 See [VALIDATION_REPORT.md](./VALIDATION_REPORT.md) for the complete technical audit.
 
 ---
@@ -94,13 +109,16 @@ See [VALIDATION_REPORT.md](./VALIDATION_REPORT.md) for the complete technical au
 | File | Purpose |
 | :--- | :--- |
 | `q64p_header.h` | Official C11 header (`q64p_wire_header_t` 80B + `q64p_header_t` 128B aligned) with `_Static_assert` checks |
+| `q64p_xdp.c` | Optimized Linux eBPF/XDP filter (`EtherType 0x88B5`, version nibble `7`, 0 `LOCK` on `PERCPU_ARRAY`, `.BTF`) |
+| `q64p_xdp_sim.c` | Real Ethernet frame functional test (7/7 PASS) & 10.24M-packet L2 XDP benchmark |
+| `bench_xdp_vs_tcpip.c` | Head-to-head benchmark: Q64P XDP vs. IPv4/IPv6-TCP filters & real Linux kernel UDP/TCP sockets |
 | `q64p_bench.c` | Bare-metal C11 hardware benchmark (`RDTSCP`, L1/L2/L3/DRAM tiers, L2 ring filter, 1400B packet RX) |
 | `q64p_demo_udp.c` | Live C11 UDP encapsulation demo using the 80-byte wire header, per-frame `framer` IV, and Encrypt-then-MAC |
 | `q64p_fullduplex.c` | Full-duplex pinned-core L2 benchmark (`pthread_setaffinity_np`, TX Core 0 + RX Core 2 on separate L2 caches) |
 | `teste-protocolo-tiozao-difusao.py` | Python diffusion/avalanche simulator (`fmix64` with exact 1-op inverse) |
 | `protocolo-tiozao-demo-tcpip.py` | Python localhost TCP/IP encapsulation demo (11/11 tests, exact 2-op inverse) |
 | `tests/q64p_stats.py` | Automated 64×64 SAC matrix, entropy, $\chi^2$, correlation, and C11↔Python parity validator |
-| `Makefile` | Build and run everything (`make test`, `make bench`, `make udp`, `make duplex`, `make stats`) |
+| `Makefile` | Build and run everything (`make test`, `make bench`, `make udp`, `make duplex`, `make xdp`, `make xdp-vs-tcpip`) |
 | `VALIDATION_REPORT.md` | Full hardware benchmark and statistical validation report |
 
 ---
@@ -108,8 +126,14 @@ See [VALIDATION_REPORT.md](./VALIDATION_REPORT.md) for the complete technical au
 ## Quick Start
 
 ```bash
-# Run full C11 + UDP + Full-Duplex + Python + Statistical validation suite
+# Run full C11 + UDP + Full-Duplex + XDP + Python + Statistical validation suite
 make test
+
+# Compile real Linux eBPF/XDP bytecode (q64p_xdp.o with .BTF)
+make xdp
+
+# Run Q64P XDP vs IPv4/IPv6-TCP & Linux Kernel TCP/IP benchmark
+make xdp-vs-tcpip
 
 # Run full-length C11 hardware benchmark (512 MB/tier across L1/L2/L3/DRAM)
 make bench

@@ -30,6 +30,15 @@ jobs:
       - name: Run C11 full-duplex pinned-core L2 benchmark
         run: make duplex
 
+      - name: Compile real Linux eBPF XDP bytecode (clang -target bpf + .BTF)
+        run: make xdp
+
+      - name: Run XDP Ethernet frame simulator & 10M-packet L2 benchmark
+        run: make xdp-sim
+
+      - name: Run Q64P XDP vs IPv4/IPv6-TCP & Linux Kernel TCP/IP benchmark
+        run: make xdp-vs-tcpip
+
       - name: Run Python simulators & TCP/IP demo
         run: make python
 
