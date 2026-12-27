@@ -114,6 +114,8 @@ Comparativo Full-Duplex (`TX + RX`) na mesma CPU **Intel Xeon Platinum 8581C**, 
 - **Pacotes de `512 B` (telemetria / RPC, Full-Duplex):** Linux TCP/IP `0,23 GB/s` (`2,3%` de 40 GbE FD) contra **Q64P 2-Core L2 `13,24 GB/s` (`106,0 Gbps`, `132,4%` de 40 GbE FD — `57,9×` mais vazão)**.
 - **Pacotes de `1.400 B` (Ethernet MTU, Full-Duplex):** Linux TCP/IP `0,62 GB/s` (`6,2%` de 40 GbE FD) contra **Q64P 2-Core L2 `13,12 GB/s` (`105,0 Gbps`, `131,2%` de 40 GbE FD — `21,0×` mais vazão)** — projetando `~11,4` núcleos para bater o teto de barramento PCIe de `600 Gbps` (`75 GB/s`).
 
+> **Regra de Sequestro de Cores (`q64p_cpu.h` — `N - 2` de cima para baixo):** nunca sequestramos `CPU 0` e `CPU 1` quando há `>= 4` núcleos lógicos (ex.: em uma CPU de 8 cores, o teto é `8 - 2 = 6` workers, alocados de `N-1` para baixo priorizando caches L2 distintos). Isso mantém as interrupções do sistema operacional, timers e compositor gráfico sem travamentos nem `push`/`pop` extras de troca de contexto — mesma regra recomendada para núcleos de GPU (`0` e `1` livres pro sistema/vídeo).
+
 Confira o relatório completo em [VALIDATION_REPORT.md](./VALIDATION_REPORT.md).
 
 ---

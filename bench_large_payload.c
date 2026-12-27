@@ -33,6 +33,8 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "q64p_cpu.h"
+
 #ifdef HAVE_OPENSSL
 #include <openssl/evp.h>
 #include <openssl/ssl.h>
@@ -62,18 +64,8 @@ static inline uint64_t fmix64(uint64_t x) {
     return x;
 }
 
-static int get_ncpus(void) {
-    long n = sysconf(_SC_NPROCESSORS_ONLN);
-    return (n > 0) ? (int)n : 1;
-}
-
-static void pin_cpu(int cpu) {
-    int n = get_ncpus();
-    if (n <= 1) return;
-    cpu_set_t set;
-    CPU_ZERO(&set);
-    CPU_SET(cpu % n, &set);
-    (void)pthread_setaffinity_np(pthread_self(), sizeof(set), &set);
+static inline void pin_cpu(int cpu) {
+    q64p_pin_thread(cpu);
 }
 
 static int make_loopback_pair(int *client_fd, int *server_fd, int listen_fd,
@@ -169,10 +161,12 @@ static double bench_tcp_fd(size_t msg_size, size_t count) {
     memset(b1, 0x51, msg_size);
     memset(b3, 0xA5, msg_size);
 
-    tcp_arg_t a1 = { c1, msg_size, count, 0, b1 };
-    tcp_arg_t a2 = { s1, msg_size, count, 1, b2 };
-    tcp_arg_t a3 = { s2, msg_size, count, 2, b3 };
-    tcp_arg_t a4 = { c2, msg_size, count, 3, b4 };
+    int cpus[4] = { 0, 0, 0, 0 };
+    q64p_pick_top_down_cpus(cpus, 4);
+    tcp_arg_t a1 = { c1, msg_size, count, cpus[0], b1 };
+    tcp_arg_t a2 = { s1, msg_size, count, cpus[1], b2 };
+    tcp_arg_t a3 = { s2, msg_size, count, cpus[2], b3 };
+    tcp_arg_t a4 = { c2, msg_size, count, cpus[3], b4 };
 
     pthread_t t1, t2, t3, t4;
     double t0 = now_sec();
@@ -361,10 +355,12 @@ static double bench_tls13_fd(SSL_CTX *sctx, SSL_CTX *cctx, size_t msg_size,
     pthread_barrier_t bar;
     pthread_barrier_init(&bar, NULL, 5);
 
-    tls_io_arg_t a1 = { cs1, msg_size, count, 0, b1, &bar };
-    tls_io_arg_t a2 = { ss1, msg_size, count, 1, b2, &bar };
-    tls_io_arg_t a3 = { ss2, msg_size, count, 2, b3, &bar };
-    tls_io_arg_t a4 = { cs2, msg_size, count, 3, b4, &bar };
+    int cpus[4] = { 0, 0, 0, 0 };
+    q64p_pick_top_down_cpus(cpus, 4);
+    tls_io_arg_t a1 = { cs1, msg_size, count, cpus[0], b1, &bar };
+    tls_io_arg_t a2 = { ss1, msg_size, count, cpus[1], b2, &bar };
+    tls_io_arg_t a3 = { ss2, msg_size, count, cpus[2], b3, &bar };
+    tls_io_arg_t a4 = { cs2, msg_size, count, cpus[3], b4, &bar };
 
     pthread_t t1, t2, t3, t4;
     pthread_create(&t2, NULL, tls_rx, &a2);
@@ -460,19 +456,19 @@ static double bench_q64_fd(size_t msg_size, size_t count) {
     pthread_barrier_init(&bar, NULL, 2);
     size_t buf_bytes = (msg_size < (256U * 1024U)) ? msg_size : (256U * 1024U);
 
-    int ncpus = get_ncpus();
-    int rx_cpu = (ncpus >= 4) ? 2 : ((ncpus > 1) ? 1 : 0);
+    int pair[2] = { 0, 0 };
+    q64p_pick_top_down_cpus(pair, 2);
 
     q64_arg_t tx;
     q64_arg_t rx;
     memset(&tx, 0, sizeof(tx));
     memset(&rx, 0, sizeof(rx));
-    tx.cpu = 0;
+    tx.cpu = pair[0];
     tx.msg_size = msg_size;
     tx.count = count;
     tx.bar = &bar;
     tx.key = 0xA5A55A5AF0F00F0FULL;
-    rx.cpu = rx_cpu;
+    rx.cpu = pair[1];
     rx.msg_size = msg_size;
     rx.count = count;
     rx.bar = &bar;

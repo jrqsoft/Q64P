@@ -114,6 +114,8 @@ Full-duplex (`TX + RX`) head-to-head on the same **Intel Xeon Platinum 8581C**, 
 - **`512 B` packets (telemetry / RPC, Full-Duplex):** Linux TCP/IP `0.23 GB/s` (`2.3%` of 40 GbE FD) vs **Q64P 2-Core L2 `13.24 GB/s` (`106.0 Gbps`, `132.4%` of 40 GbE FD — `57.9×` higher)**.
 - **`1,400 B` packets (Ethernet MTU, Full-Duplex):** Linux TCP/IP `0.62 GB/s` (`6.2%` of 40 GbE FD) vs **Q64P 2-Core L2 `13.12 GB/s` (`105.0 Gbps`, `131.2%` of 40 GbE FD — `21.0×` higher)** — projecting `~11.4` cores to hit a `600 Gbps` (`75 GB/s`) PCIe bus ceiling.
 
+> **Top-Down Core Sequestration Rule (`q64p_cpu.h` — `N - 2`):** Never hijack `CPU 0` or `CPU 1` when `>= 4` logical CPUs exist (e.g., on an 8-core CPU, cap workers at `8 - 2 = 6`, pinned top-down from `N - 1` preferring distinct L2 caches). This keeps OS IRQs, timers, and the display compositor free from jitter and extra context-switch `push`/`pop` overhead — the same principle applies to GPU compute engines (leave `0` and `1` free for display/OS).
+
 See [VALIDATION_REPORT.md](./VALIDATION_REPORT.md) for the complete technical audit.
 
 ---
@@ -123,6 +125,7 @@ See [VALIDATION_REPORT.md](./VALIDATION_REPORT.md) for the complete technical au
 | File | Purpose |
 | :--- | :--- |
 | `q64p_header.h` | Official C11 header (`q64p_wire_header_t` 80B + `q64p_header_t` 128B aligned) with `_Static_assert` checks |
+| `q64p_cpu.h` | Top-down OS-safe CPU pinning helper (`N - 2` rule: reserves CPU 0 & 1 for OS/IRQ/display, picks distinct L2 caches from `N-1` down) |
 | `q64p_xdp.c` | Optimized Linux eBPF/XDP filter (`EtherType 0x88B5`, version nibble `7`, 0 `LOCK` on `PERCPU_ARRAY`, `.BTF`) |
 | `q64p_xdp_sim.c` | Real Ethernet frame functional test (7/7 PASS) & 10.24M-packet L2 XDP benchmark |
 | `bench_xdp_vs_tcpip.c` | Head-to-head benchmark: Q64P XDP vs. IPv4/IPv6-TCP filters & real Linux kernel UDP/TCP sockets |
@@ -130,7 +133,7 @@ See [VALIDATION_REPORT.md](./VALIDATION_REPORT.md) for the complete technical au
 | `bench_40gbe_saturation.c` | Full-duplex 40 GbE / 100 GbE / 600 Gbps PCIe saturation benchmark (512B & 1400B packets) |
 | `q64p_bench.c` | Bare-metal C11 hardware benchmark (`RDTSCP`, L1/L2/L3/DRAM tiers, L2 ring filter, 1400B packet RX) |
 | `q64p_demo_udp.c` | Live C11 UDP encapsulation demo using the 80-byte wire header, per-frame `framer` IV, and Encrypt-then-MAC |
-| `q64p_fullduplex.c` | Full-duplex pinned-core L2 benchmark (`pthread_setaffinity_np`, TX Core 0 + RX Core 2 on separate L2 caches) |
+| `q64p_fullduplex.c` | Full-duplex pinned-core L2 benchmark (`q64p_cpu.h`, top-down pinning leaving CPU 0 & 1 untouched for OS) |
 | `teste-protocolo-tiozao-difusao.py` | Python diffusion/avalanche simulator (`fmix64` with exact 1-op inverse) |
 | `protocolo-tiozao-demo-tcpip.py` | Python localhost TCP/IP encapsulation demo (11/11 tests, exact 2-op inverse) |
 | `tests/q64p_stats.py` | Automated 64×64 SAC matrix, entropy, $\chi^2$, correlation, and C11↔Python parity validator |
