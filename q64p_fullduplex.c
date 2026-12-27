@@ -14,6 +14,7 @@
 #define _GNU_SOURCE
 
 #include "q64p_header.h"
+#include "q64p_cpu.h"
 
 #include <inttypes.h>
 #include <pthread.h>
@@ -155,14 +156,7 @@ typedef struct __attribute__((aligned(64))) {
 } worker_t;
 
 static void pin_current_thread(int cpu_id) {
-#ifdef __linux__
-    cpu_set_t cpuset;
-    CPU_ZERO(&cpuset);
-    CPU_SET(cpu_id, &cpuset);
-    (void)pthread_setaffinity_np(pthread_self(), sizeof(cpu_set_t), &cpuset);
-#else
-    (void)cpu_id;
-#endif
+    q64p_pin_thread(cpu_id);
 }
 
 static void run_worker_body(worker_t *w) {
@@ -213,18 +207,11 @@ static void *worker_thread(void *arg) {
 }
 
 static void pick_two_distinct_cpus(int *cpu_tx, int *cpu_rx) {
-    long ncpu = sysconf(_SC_NPROCESSORS_ONLN);
-    if (ncpu >= 4) {
-        /* On 2-physical-core / 4-thread Xeon topology, CPU 0 and CPU 2 have separate L2 caches */
-        *cpu_tx = 0;
-        *cpu_rx = 2;
-    } else if (ncpu >= 2) {
-        *cpu_tx = 0;
-        *cpu_rx = 1;
-    } else {
-        *cpu_tx = 0;
-        *cpu_rx = 0;
-    }
+    /* Top-down pinning: keep CPU 0 and CPU 1 untouched for OS/IRQ/display (max workers = N - 2) */
+    int pair[2] = { 0, 0 };
+    q64p_pick_top_down_cpus(pair, 2);
+    *cpu_tx = pair[0];
+    *cpu_rx = pair[1];
 }
 
 static void setup_worker(worker_t *w, int cpu, bool is_tx, bench_mode_t mode,
@@ -330,6 +317,10 @@ int main(void) {
     printf("=========================================================================\n");
     printf("Q64P — Full-Duplex Pinned-Core L2 Benchmark (TX Core %d + RX Core %d)\n",
            cpu_tx, cpu_rx);
+    printf("Top-Down Pinning: %d CPUs online | CPU 0..%d reserved for OS | max workers: %d\n",
+           q64p_online_cpus(),
+           q64p_os_reserved_cpus(q64p_online_cpus()) > 0 ? q64p_os_reserved_cpus(q64p_online_cpus()) - 1 : 0,
+           q64p_max_worker_cpus());
     printf("NIC Offload Model: Banned IPs dropped in NIC; CPU cores locked to L2\n");
     printf("=========================================================================\n");
 

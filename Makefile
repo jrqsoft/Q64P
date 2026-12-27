@@ -19,7 +19,7 @@ q64p_bench: q64p_bench.c q64p_header.h
 q64p_demo_udp: q64p_demo_udp.c q64p_header.h
 	$(CC) $(CFLAGS_NATIVE) -pthread -o $@ q64p_demo_udp.c
 
-q64p_fullduplex: q64p_fullduplex.c q64p_header.h
+q64p_fullduplex: q64p_fullduplex.c q64p_header.h q64p_cpu.h
 	$(CC) $(CFLAGS_NATIVE) -pthread -o $@ q64p_fullduplex.c
 
 q64p_xdp.o: q64p_xdp.c
@@ -31,10 +31,10 @@ q64p_xdp_sim: q64p_xdp_sim.c
 bench_xdp_vs_tcpip: bench_xdp_vs_tcpip.c
 	$(CC) $(CFLAGS_NATIVE) -pthread -o $@ bench_xdp_vs_tcpip.c
 
-bench_large_payload: bench_large_payload.c
+bench_large_payload: bench_large_payload.c q64p_cpu.h
 	$(CC) $(CFLAGS_NATIVE) -pthread $(OPENSSL_CFLAGS) -o $@ bench_large_payload.c $(OPENSSL_LIBS)
 
-bench_40gbe_saturation: bench_40gbe_saturation.c
+bench_40gbe_saturation: bench_40gbe_saturation.c q64p_cpu.h
 	$(CC) $(CFLAGS_NATIVE) -pthread -o $@ bench_40gbe_saturation.c
 
 bench: q64p_bench

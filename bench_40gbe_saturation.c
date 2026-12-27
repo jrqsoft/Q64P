@@ -28,6 +28,8 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "q64p_cpu.h"
+
 static const uint64_t FMIX_C1 = 0xff51afd7ed558ccdULL;
 static const uint64_t FMIX_C2 = 0xc4ceb9fe1a85ec53ULL;
 
@@ -51,18 +53,8 @@ static inline uint64_t fmix64(uint64_t x) {
     return x;
 }
 
-static int get_ncpus(void) {
-    long n = sysconf(_SC_NPROCESSORS_ONLN);
-    return (n > 0) ? (int)n : 1;
-}
-
-static void pin_cpu(int cpu) {
-    int n = get_ncpus();
-    if (n <= 1) return;
-    cpu_set_t set;
-    CPU_ZERO(&set);
-    CPU_SET(cpu % n, &set);
-    (void)pthread_setaffinity_np(pthread_self(), sizeof(set), &set);
+static inline void pin_cpu(int cpu) {
+    q64p_pin_thread(cpu);
 }
 
 typedef struct {
@@ -143,10 +135,12 @@ static bw_res_t bench_tcp_fullduplex(size_t pkt_size, size_t n_pkts) {
     int s2 = accept(srv, NULL, NULL);
     (void)setsockopt(s2, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
 
-    tcp_dir_t tx1 = { c1, pkt_size, n_pkts, 0, 0.0 };
-    tcp_dir_t rx1 = { s1, pkt_size, n_pkts, 1, 0.0 };
-    tcp_dir_t tx2 = { s2, pkt_size, n_pkts, 2, 0.0 };
-    tcp_dir_t rx2 = { c2, pkt_size, n_pkts, 3, 0.0 };
+    int cpus[4] = { 0, 0, 0, 0 };
+    q64p_pick_top_down_cpus(cpus, 4);
+    tcp_dir_t tx1 = { c1, pkt_size, n_pkts, cpus[0], 0.0 };
+    tcp_dir_t rx1 = { s1, pkt_size, n_pkts, cpus[1], 0.0 };
+    tcp_dir_t tx2 = { s2, pkt_size, n_pkts, cpus[2], 0.0 };
+    tcp_dir_t rx2 = { c2, pkt_size, n_pkts, cpus[3], 0.0 };
 
     pthread_t t_tx1, t_rx1, t_tx2, t_rx2;
     double t0 = now_sec();
@@ -221,18 +215,18 @@ static bw_res_t bench_q64p_fullduplex(size_t pkt_size, size_t n_pkts) {
     pthread_barrier_t bar;
     pthread_barrier_init(&bar, NULL, 2);
 
-    int ncpus = get_ncpus();
-    int rx_cpu = (ncpus >= 4) ? 2 : ((ncpus > 1) ? 1 : 0);
+    int pair[2] = { 0, 0 };
+    q64p_pick_top_down_cpus(pair, 2);
 
     q64_dir_t tx, rx;
     memset(&tx, 0, sizeof(tx));
     memset(&rx, 0, sizeof(rx));
-    tx.cpu = 0;
+    tx.cpu = pair[0];
     tx.pkt_blocks = nblk;
     tx.n_pkts = n_pkts;
     tx.bar = &bar;
     tx.key = 0xA5A55A5AF0F00F0FULL;
-    rx.cpu = rx_cpu;
+    rx.cpu = pair[1];
     rx.pkt_blocks = nblk;
     rx.n_pkts = n_pkts;
     rx.bar = &bar;
