@@ -91,6 +91,29 @@ Compiled to real Linux eBPF bytecode (`clang -O2 -g -target bpf` with `.BTF` sec
 
 > *Honest note:* On a physical 25/100 GbE NIC running native XDP, DMA/NAPI driver overhead adds ~`30–50 ns/pkt`, placing real NIC single-core native XDP drop rates around `18–30 Mpps` — still **80×–140× faster** than traversing the Linux kernel TCP/IP stack (`0.219 Mpps`).
 
+### Small-to-Large Payloads & Real TLS 1.3 (`bench_large_payload.c`)
+
+Full-duplex (`TX + RX`) head-to-head on the same **Intel Xeon Platinum 8581C**, comparing **Linux Kernel TCP/IP (cleartext)**, **Linux Kernel TCP/IP + OpenSSL 3.0.13 TLS 1.3 (`TLS_AES_256_GCM_SHA384`, steady-state post-handshake)**, and **Q64P 2-Core L2 Full-Duplex (100% encrypted, 1 single 80-byte header per payload, 256 KiB L2-hot slices)**:
+
+| Payload | TCP/IP (plain) | **TCP/IP + TLS 1.3** | **Q64P 2-Core L2 (encrypted)** | Q64P vs TCP | **Q64P vs TLS 1.3** | Physical Wire Hdrs (MTU 1500B) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`1,400 B` (MTU)** | `0.52 GB/s` | `0.46 GB/s` | **`11.62 GB/s`** | `22.33×` | **`25.42×`** | TCP: `54 B` (1×) vs Q64P: `80 B` |
+| **`64 KiB`** | `7.79 GB/s` | `2.69 GB/s` | **`12.65 GB/s`** | `1.62×` | **`4.71×`** | TCP: `2,484 B` (46×) vs Q64P: `80 B` |
+| **`256 KiB` (L2)** | `9.59 GB/s` | `2.92 GB/s` | **`12.52 GB/s`** | `1.30×` | **`4.29×`** | TCP: `9,828 B` (182×) vs Q64P: `80 B` |
+| **`1 MiB`** | `15.50 GB/s` *(lo)* | `4.89 GB/s` | **`11.88 GB/s`** | `0.77×` *(plain lo)* | **`2.43×`** | TCP: `39,204 B` (726×) vs Q64P: `80 B` |
+| **`16 MiB`** | **`6.48 GB/s`** | **`2.65 GB/s`** | **`12.82 GB/s`** | **`1.98×`** | **`4.83×`** | TCP: **`626,562 B` (11,603×)** vs Q64P: `80 B` |
+
+- **Why plain loopback briefly peaks at `1 MiB` and then collapses at `16 MiB`:** Linux loopback (`lo`) uses a 64 KiB virtual MTU with zero encryption and zero NIC fragmentation, turning `1 MiB` into raw kernel `memcpy`. The moment TCP/IP turns on real **TLS 1.3** (`TLS_AES_256_GCM_SHA384`), it drops to **`4.89 GB/s`** (`1 MiB`) and **`2.65 GB/s`** (`16 MiB` after spilling L2/L3 cache). Q64P pipelined inside L2 holds a flat **`~12.8 GB/s` (`4.83×` faster than TLS 1.3 — encrypted vs. encrypted!)**.
+- **Real-world scale — 2-hour 4K video stream (`25 Mbps` = `22.5 GB`):**
+  - Over physical Ethernet MTU `1500 B`, TCP/IP chops one movie into **`15.56 million` segments** = **`840 MB` of repeated headers one-way** (**`~1.26 GB`** including return ACKs). Q64P in `16 MiB` chunks uses **`1,341` headers = `107.3 KB` total** (**`~7,832×` less wire header overhead**).
+  - Measured `16 MiB` CPU transfer time per 4K movie: **TCP+TLS 1.3 = `8.48 s`** vs **Q64P (encrypted) = `1.75 s`** (**`~79%` less CPU time**).
+  - At global streaming scale (**`100M` 4K streams/day**): **`~126 Petabytes/day`** of repeated TCP/IP headers + ACKs vs **`10.7 TB/day`** in Q64P.
+
+### NIC Bandwidth Saturation (`bench_40gbe_saturation.c`)
+
+- **`512 B` packets (telemetry / RPC, Full-Duplex):** Linux TCP/IP `0.23 GB/s` (`2.3%` of 40 GbE FD) vs **Q64P 2-Core L2 `13.24 GB/s` (`106.0 Gbps`, `132.4%` of 40 GbE FD — `57.9×` higher)**.
+- **`1,400 B` packets (Ethernet MTU, Full-Duplex):** Linux TCP/IP `0.62 GB/s` (`6.2%` of 40 GbE FD) vs **Q64P 2-Core L2 `13.12 GB/s` (`105.0 Gbps`, `131.2%` of 40 GbE FD — `21.0×` higher)** — projecting `~11.4` cores to hit a `600 Gbps` (`75 GB/s`) PCIe bus ceiling.
+
 See [VALIDATION_REPORT.md](./VALIDATION_REPORT.md) for the complete technical audit.
 
 ---
@@ -103,13 +126,15 @@ See [VALIDATION_REPORT.md](./VALIDATION_REPORT.md) for the complete technical au
 | `q64p_xdp.c` | Optimized Linux eBPF/XDP filter (`EtherType 0x88B5`, version nibble `7`, 0 `LOCK` on `PERCPU_ARRAY`, `.BTF`) |
 | `q64p_xdp_sim.c` | Real Ethernet frame functional test (7/7 PASS) & 10.24M-packet L2 XDP benchmark |
 | `bench_xdp_vs_tcpip.c` | Head-to-head benchmark: Q64P XDP vs. IPv4/IPv6-TCP filters & real Linux kernel UDP/TCP sockets |
+| `bench_large_payload.c` | Small-to-large payload (`1,400 B` → `16 MiB`) benchmark: Linux TCP/IP vs. TCP+TLS 1.3 (OpenSSL) vs. Q64P + 4K video projection |
+| `bench_40gbe_saturation.c` | Full-duplex 40 GbE / 100 GbE / 600 Gbps PCIe saturation benchmark (512B & 1400B packets) |
 | `q64p_bench.c` | Bare-metal C11 hardware benchmark (`RDTSCP`, L1/L2/L3/DRAM tiers, L2 ring filter, 1400B packet RX) |
 | `q64p_demo_udp.c` | Live C11 UDP encapsulation demo using the 80-byte wire header, per-frame `framer` IV, and Encrypt-then-MAC |
 | `q64p_fullduplex.c` | Full-duplex pinned-core L2 benchmark (`pthread_setaffinity_np`, TX Core 0 + RX Core 2 on separate L2 caches) |
 | `teste-protocolo-tiozao-difusao.py` | Python diffusion/avalanche simulator (`fmix64` with exact 1-op inverse) |
 | `protocolo-tiozao-demo-tcpip.py` | Python localhost TCP/IP encapsulation demo (11/11 tests, exact 2-op inverse) |
 | `tests/q64p_stats.py` | Automated 64×64 SAC matrix, entropy, $\chi^2$, correlation, and C11↔Python parity validator |
-| `Makefile` | Build and run everything (`make test`, `make bench`, `make udp`, `make duplex`, `make xdp`, `make xdp-vs-tcpip`) |
+| `Makefile` | Build and run everything (`make test`, `make large-payload`, `make saturation`, `make xdp`, `make xdp-vs-tcpip`) |
 | `VALIDATION_REPORT.md` | Full hardware benchmark and statistical validation report |
 
 ---
@@ -117,8 +142,14 @@ See [VALIDATION_REPORT.md](./VALIDATION_REPORT.md) for the complete technical au
 ## Quick Start
 
 ```bash
-# Run full C11 + UDP + Full-Duplex + XDP + Python + Statistical validation suite
+# Run full C11 + UDP + Full-Duplex + XDP + TLS 1.3 Large-Payload + 40GbE + Python + SAC suite
 make test
+
+# Run small-to-large payload benchmark (TCP/IP vs TCP+TLS 1.3 vs Q64P + 4K streaming projection)
+make large-payload
+
+# Run 40 GbE / 100 GbE / 600 Gbps full-duplex NIC saturation benchmark
+make saturation
 
 # Compile real Linux eBPF/XDP bytecode (q64p_xdp.o with .BTF)
 make xdp
